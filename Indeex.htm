@@ -1,144 +1,104 @@
 <!DOCTYPE html>
-<html lang="es">
+<html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Escáner Transit Connect 2010 XLT</title>
+<title>Scanner Transit Connect</title>
 <style>
- body{font-family:sans-serif;background:#111;color:#eee;margin:0;padding:16px}
- h1{font-size:20px}
- button{background:#e53935;color:#fff;border:0;border-radius:8px;padding:14px 18px;font-size:16px;margin:4px 4px 4px 0}
- .card{background:#1e1e1e;border-radius:10px;padding:12px;margin:10px 0}
- .val{font-size:28px;font-weight:bold}
- #log{white-space:pre-wrap;font-size:12px;color:#9e9e9e;max-height:200px;overflow:auto}
+body{font-family:sans-serif;background:#111;color:#eee;padding:16px}
+button{background:#e53935;color:#fff;border:0;border-radius:8px;padding:14px;font-size:16px;margin:4px}
+.v{font-size:28px;font-weight:bold}
+#log{white-space:pre-wrap;font-size:12px;color:#999}
 </style>
 </head>
 <body>
-<h1>Ford Transit Connect 2010 XLT</h1>
-<div id="estado">Desconectado</div>
-<button id="btnConectar">Conectar</button>
-<button id="btnCodigos" disabled>Leer códigos</button>
-<button id="btnBorrar" disabled>Borrar códigos</button>
-<button id="btnVivo" disabled>Datos en vivo</button>
-
-<div class="card">RPM<div class="val" id="rpm">--</div></div>
-<div class="card">Velocidad (km/h)<div class="val" id="vel">--</div></div>
-<div class="card">Temperatura del motor (°C)<div class="val" id="temp">--</div></div>
-<div class="card">Códigos de falla<div id="codigos">--</div></div>
-<div class="card"><div id="log"></div></div>
-
+<h1>Transit Connect 2010 XLT</h1>
+<p id="estado">Desconectado</p>
+<button id="bC">Conectar</button>
+<button id="bL">Leer codigos</button>
+<button id="bB">Borrar codigos</button>
+<button id="bV">Datos en vivo</button>
+<p>RPM: <span class="v" id="rpm">--</span></p>
+<p>Velocidad km/h: <span class="v" id="vel">--</span></p>
+<p>Temperatura C: <span class="v" id="temp">--</span></p>
+<p>Codigos: <span id="cod">--</span></p>
+<div id="log"></div>
 <script>
-const SERVICIOS = [
- 0xfff0, 0xffe0, 0xffff, 0x18f0,
- 'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
- '0000fff0-0000-1000-8000-00805f9b34fb',
- '0000ffe0-0000-1000-8000-00805f9b34fb'
-];
-let char_escribir = null, char_notificar = null, buffer = '', resolver = null, vivo = false;
-const $ = id => document.getElementById(id);
-const log = t => { $('log').textContent += t + '\n'; $('log').scrollTop = 99999; };
-const espera = ms => new Promise(r => setTimeout(r, ms));
-
-function alRecibir(e) {
- buffer += new TextDecoder().decode(e.target.value);
- if (buffer.includes('>')) {
- const r = buffer.replace(/>/g, '').trim();
- buffer = '';
- if (resolver) { resolver(r); resolver = null; }
- }
+var SERV=[0xfff0,0xffe0,0xffff,0x18f0,'e7810a71-73ae-499d-8c15-faa9aef0c3f2'];
+var cW=null,cN=null,buf='',res=null,vivo=false;
+function $(i){return document.getElementById(i);}
+function log(t){$('log').textContent+=t+'\n';}
+function esp(ms){return new Promise(function(r){setTimeout(r,ms);});}
+function rx(e){
+ buf+=new TextDecoder().decode(e.target.value);
+ if(buf.indexOf('>')>=0){var r=buf.replace('>','').trim();buf='';if(res){res(r);res=null;}}
 }
-
-async function enviar(cmd) {
- buffer = '';
- const p = new Promise(r => { resolver = r; setTimeout(() => { if (resolver) { resolver(''); resolver = null; } }, 4000); });
- await char_escribir.writeValue(new TextEncoder().encode(cmd + '\r'));
- const r = await p;
- log('> ' + cmd + '  <  ' + r.replace(/\r|\n/g, ' '));
+async function tx(c){
+ buf='';
+ var p=new Promise(function(r){res=r;setTimeout(function(){if(res){res('');res=null;}},4000);});
+ await cW.writeValue(new TextEncoder().encode(c+'\r'));
+ var r=await p;
+ log(c+' -> '+r.replace(/[\r\n]+/g,' '));
  return r;
 }
-
-function bytes(resp) {
- return resp.replace(/[^0-9A-Fa-f]/g, ' ').trim().split(/\s+/).map(h => parseInt(h, 16));
-}
-
-async function conectar() {
- try {
- const dispositivo = await navigator.bluetooth.requestDevice({
- acceptAllDevices: true,
- optionalServices: SERVICIOS
- });
- $('estado').textContent = 'Conectando a ' + (dispositivo.name || 'adaptador') + '...';
- const servidor = await dispositivo.gatt.connect();
- const servicios = await servidor.getPrimaryServices();
- for (const s of servicios) {
- const cs = await s.getCharacteristics();
- for (const c of cs) {
- if (c.properties.notify && !char_notificar) char_notificar = c;
- if ((c.properties.write || c.properties.writeWithoutResponse) && !char_escribir) char_escribir = c;
+function by(s){return s.replace(/[^0-9A-Fa-f]/g,' ').trim().split(/\s+/).map(function(h){return parseInt(h,16);});}
+async function conectar(){
+ try{
+ var d=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SERV});
+ $('estado').textContent='Conectando...';
+ var s=await d.gatt.connect();
+ var ss=await s.getPrimaryServices();
+ for(var i=0;i<ss.length;i++){
+  var cs=await ss[i].getCharacteristics();
+  for(var j=0;j<cs.length;j++){
+   var c=cs[j];
+   if(c.properties.notify&&!cN)cN=c;
+   if((c.properties.write||c.properties.writeWithoutResponse)&&!cW)cW=c;
+  }
  }
- }
- if (!char_escribir || !char_notificar) throw new Error('No encontré los canales del adaptador. Verifica que sea BLE.');
- await char_notificar.startNotifications();
- char_notificar.addEventListener('characteristicvaluechanged', alRecibir);
- await enviar('ATZ'); await espera(800);
- await enviar('ATE0'); await enviar('ATL0'); await enviar('ATS0'); await enviar('ATH0');
- await enviar('ATSP6'); // CAN 11 bits 500 kbps, correcto para la Transit Connect 2010
- const r = await enviar('0100');
- if (r.includes('UNABLE') || r.includes('ERROR')) log('Aviso: el carro no respondió. Gira la llave a encendido.');
- $('estado').textContent = 'Conectado a ' + (dispositivo.name || 'adaptador');
- ['btnCodigos', 'btnBorrar', 'btnVivo'].forEach(i => $(i).disabled = false);
- dispositivo.addEventListener('gattserverdisconnected', () => { $('estado').textContent = 'Desconectado'; vivo = false; });
- } catch (err) {
- $('estado').textContent = 'Error: ' + err.message;
- }
+ if(!cW||!cN)throw new Error('Adaptador no compatible (no es BLE)');
+ await cN.startNotifications();
+ cN.addEventListener('characteristicvaluechanged',rx);
+ await tx('ATZ');await esp(800);
+ await tx('ATE0');await tx('ATL0');await tx('ATS0');await tx('ATH0');
+ await tx('ATSP6');
+ await tx('0100');
+ $('estado').textContent='Conectado a '+(d.name||'adaptador');
+ }catch(e){$('estado').textContent='Error: '+e.message;}
 }
-
-function decodificarCodigo(a, b) {
- const tipos = ['P', 'C', 'B', 'U'];
- return tipos[a >> 6] + ((a >> 4) & 3) + (a & 15).toString(16).toUpperCase() + ((b >> 4) & 15).toString(16).toUpperCase() + (b & 15).toString(16).toUpperCase();
+function dec(a,b){
+ var t=['P','C','B','U'];
+ return t[a>>6]+((a>>4)&3)+(a&15).toString(16).toUpperCase()+((b>>4)&15).toString(16).toUpperCase()+(b&15).toString(16).toUpperCase();
 }
-
-async function leerCodigos() {
- const r = await enviar('03');
- const b = bytes(r);
- const i = b.indexOf(0x43);
- const lista = [];
- if (i >= 0) {
- for (let k = i + 2; k + 1 < b.length; k += 2) {
- if (b[k] === 0 && b[k + 1] === 0) continue;
- lista.push(decodificarCodigo(b[k], b[k + 1]));
- }
- }
- $('codigos').textContent = lista.length ? lista.join(', ') : 'Sin códigos de falla';
+async function leer(){
+ var b=by(await tx('03'));
+ var i=b.indexOf(0x43);
+ var l=[];
+ if(i>=0){for(var k=i+2;k+1<b.length;k+=2){if(b[k]===0&&b[k+1]===0)continue;l.push(dec(b[k],b[k+1]));}}
+ $('cod').textContent=l.length?l.join(', '):'Sin codigos de falla';
 }
-
-async function borrarCodigos() {
- if (!confirm('¿Borrar los códigos y apagar la luz de check engine?')) return;
- await enviar('04');
- $('codigos').textContent = 'Códigos borrados';
+async function borrar(){
+ if(!confirm('Borrar codigos?'))return;
+ await tx('04');
+ $('cod').textContent='Codigos borrados';
 }
-
-async function datosEnVivo() {
- if (vivo) { vivo = false; $('btnVivo').textContent = 'Datos en vivo'; return; }
- vivo = true; $('btnVivo').textContent = 'Detener';
- while (vivo) {
- let b = bytes(await enviar('010C'));
- let i = b.indexOf(0x41);
- if (i >= 0 && b.length > i + 3) $('rpm').textContent = Math.round((b[i + 2] * 256 + b[i + 3]) / 4);
- b = bytes(await enviar('010D'));
- i = b.indexOf(0x41);
- if (i >= 0 && b.length > i + 2) $('vel').textContent = b[i + 2];
- b = bytes(await enviar('0105'));
- i = b.indexOf(0x41);
- if (i >= 0 && b.length > i + 2) $('temp').textContent = b[i + 2] - 40;
- await espera(300);
+async function enVivo(){
+ if(vivo){vivo=false;$('bV').textContent='Datos en vivo';return;}
+ vivo=true;$('bV').textContent='Detener';
+ while(vivo){
+  var b=by(await tx('010C'));var i=b.indexOf(0x41);
+  if(i>=0&&b.length>i+3)$('rpm').textContent=Math.round((b[i+2]*256+b[i+3])/4);
+  b=by(await tx('010D'));i=b.indexOf(0x41);
+  if(i>=0&&b.length>i+2)$('vel').textContent=b[i+2];
+  b=by(await tx('0105'));i=b.indexOf(0x41);
+  if(i>=0&&b.length>i+2)$('temp').textContent=b[i+2]-40;
+  await esp(300);
  }
 }
-
-$('btnConectar').onclick = conectar;
-$('btnCodigos').onclick = leerCodigos;
-$('btnBorrar').onclick = borrarCodigos;
-$('btnVivo').onclick = datosEnVivo;
+$('bC').onclick=conectar;
+$('bL').onclick=leer;
+$('bB').onclick=borrar;
+$('bV').onclick=enVivo;
 </script>
 </body>
 </html>
